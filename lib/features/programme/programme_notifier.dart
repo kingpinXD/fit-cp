@@ -20,7 +20,6 @@ class ProgrammeUiState {
     this.selectedWeek,
     this.selectedDay,
     this.selectedExercise,
-    this.showTable = false,
     this.showHistory = false,
     this.initialDay,
     this.prefillEntry,
@@ -29,7 +28,6 @@ class ProgrammeUiState {
   final int? selectedWeek;
   final String? selectedDay;
   final ExerciseRow? selectedExercise;
-  final bool showTable;
   final bool showHistory;
   final DayInfo? initialDay;
   final PrefillEntry? prefillEntry;
@@ -38,7 +36,6 @@ class ProgrammeUiState {
     int? selectedWeek,
     String? selectedDay,
     ExerciseRow? selectedExercise,
-    bool? showTable,
     bool? showHistory,
     DayInfo? initialDay,
     PrefillEntry? prefillEntry,
@@ -55,7 +52,6 @@ class ProgrammeUiState {
       selectedExercise: clearSelectedExercise
           ? null
           : (selectedExercise ?? this.selectedExercise),
-      showTable: showTable ?? this.showTable,
       showHistory: showHistory ?? this.showHistory,
       initialDay: clearInitialDay ? null : (initialDay ?? this.initialDay),
       prefillEntry:
@@ -86,10 +82,16 @@ final programmeNotifierProvider =
 );
 
 class ProgrammeNotifier extends Notifier<ProgrammeUiState> {
+  late Future<void> _bootstrapFuture;
+
+  /// Resolves once preload + initial-day lookup are done. The import screen
+  /// awaits this before reading `availableProgrammesProvider` so the bundled
+  /// programmes are guaranteed to be in the table by tap time.
+  Future<void> get bootstrapped => _bootstrapFuture;
+
   @override
   ProgrammeUiState build() {
-    // Kick off preload + initial day lookup. Both are best-effort.
-    Future.microtask(_bootstrap);
+    _bootstrapFuture = _bootstrap();
     return const ProgrammeUiState();
   }
 
@@ -126,7 +128,6 @@ class ProgrammeNotifier extends Notifier<ProgrammeUiState> {
         clearSelectedExercise: ex == null,
       );
 
-  void setShowTable(bool show) => state = state.copyWith(showTable: show);
   void setShowHistory(bool show) => state = state.copyWith(showHistory: show);
 
   void prefillFromHistory(PrefillEntry entry) =>
@@ -163,8 +164,18 @@ class ProgrammeNotifier extends Notifier<ProgrammeUiState> {
   Future<void> switchProgramme(String name) async {
     final repo = ref.read(programmeRepositoryProvider);
     await repo.setProgrammeName(name);
+    DayInfo? initial;
+    try {
+      initial = await repo.getFirstIncompleteDayForName(name);
+    } catch (_) {
+      initial = null;
+    }
+    state = ProgrammeUiState(initialDay: initial);
     ref.read(programmeNameProvider.notifier).update(name);
   }
+
+  void clearInitialDay() =>
+      state = state.copyWith(clearInitialDay: true);
 
   Future<void> deleteProgramme() async {
     try {

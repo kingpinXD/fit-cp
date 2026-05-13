@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -35,8 +36,9 @@ class _ExerciseDetailState extends State<ExerciseDetail> {
   late final TextEditingController _comments;
   late Map<String, bool> _equipment;
   late int _rpe;
+  // Notes default to collapsed when long so the detail card can't push the
+  // exercise grid above off-screen. Short notes ignore this flag.
   bool _notesExpanded = false;
-  bool _altsExpanded = false;
 
   static const _equipmentLabels = [
     'Barbell',
@@ -114,7 +116,6 @@ class _ExerciseDetailState extends State<ExerciseDetail> {
     final hasAlts =
         ex.sub1.trim().isNotEmpty || ex.sub2.trim().isNotEmpty;
 
-    final rpeStr = ex.rpe.trim().isNotEmpty ? ' | RPE: ${ex.rpe}' : '';
     final restStr = ex.rest.trim().isNotEmpty ? ' | Rest: ${ex.rest}' : '';
 
     return Card(
@@ -128,9 +129,7 @@ class _ExerciseDetailState extends State<ExerciseDetail> {
             GestureDetector(
               onTap: () => _openUrl(ex.videoUrl),
               child: Text(
-                ex.videoUrl.isNotEmpty
-                    ? '${ex.exerciseName} ▶'
-                    : ex.exerciseName,
+                ex.exerciseName,
                 style: TextStyle(
                   color: ex.videoUrl.isNotEmpty ? skipBlue : Colors.white,
                   fontSize: 16,
@@ -139,96 +138,30 @@ class _ExerciseDetailState extends State<ExerciseDetail> {
               ),
             ),
             const SizedBox(height: 4),
-            if (ex.warmupSets != '0')
-              Text(
-                'Warm-up: ${ex.warmupSets} sets × ${ex.reps.replaceAll(RegExp(r'\s*\(.*\)'), '')}',
+            _detailRow(
+              label: 'Warm-up',
+              child: Text(
+                ex.warmupSets != '0'
+                    ? '${ex.warmupSets} sets × ${ex.reps.replaceAll(RegExp(r'\s*\(.*\)'), '')}'
+                    : '—',
                 style: const TextStyle(color: textSecondary, fontSize: 12),
               ),
-            Text(
-              'Working: ${ex.sets} sets × ${ex.reps}$rpeStr$restStr',
-              style: const TextStyle(color: textSecondary, fontSize: 12),
             ),
-            if (hasNotes || hasAlts) ...[
-              const SizedBox(height: 2),
-              Row(
-                children: [
-                  if (hasNotes)
-                    GestureDetector(
-                      onTap: () =>
-                          setState(() => _notesExpanded = !_notesExpanded),
-                      child: Text(
-                        _notesExpanded ? 'Notes ▼' : 'Notes ▶',
-                        style: const TextStyle(
-                            color: textSecondary, fontSize: 11),
-                      ),
-                    ),
-                  if (hasNotes && hasAlts) const SizedBox(width: 8),
-                  if (hasAlts)
-                    GestureDetector(
-                      onTap: () =>
-                          setState(() => _altsExpanded = !_altsExpanded),
-                      child: Text(
-                        _altsExpanded ? 'Alts ▼' : 'Alts ▶',
-                        style: const TextStyle(
-                            color: textSecondary, fontSize: 11),
-                      ),
-                    ),
-                ],
+            _detailRow(
+              label: 'Working',
+              child: Text(
+                '${ex.sets} sets × ${ex.reps}$restStr',
+                style: const TextStyle(color: textSecondary, fontSize: 12),
               ),
-              if (_notesExpanded)
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 4, vertical: 2),
-                  child: Text(
-                    ex.notes,
-                    style: const TextStyle(
-                      color: textSecondary,
-                      fontSize: 10,
-                      fontStyle: FontStyle.italic,
-                    ),
-                  ),
-                ),
-              if (_altsExpanded)
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 4, vertical: 2),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (ex.sub1.trim().isNotEmpty)
-                        GestureDetector(
-                          onTap: () => _openUrl(ex.sub1VideoUrl),
-                          child: Text(
-                            ex.sub1VideoUrl.isNotEmpty
-                                ? '• ${ex.sub1} ▶'
-                                : '• ${ex.sub1}',
-                            style: TextStyle(
-                              color: ex.sub1VideoUrl.isNotEmpty
-                                  ? skipBlue
-                                  : textSecondary,
-                              fontSize: 10,
-                            ),
-                          ),
-                        ),
-                      if (ex.sub2.trim().isNotEmpty)
-                        GestureDetector(
-                          onTap: () => _openUrl(ex.sub2VideoUrl),
-                          child: Text(
-                            ex.sub2VideoUrl.isNotEmpty
-                                ? '• ${ex.sub2} ▶'
-                                : '• ${ex.sub2}',
-                            style: TextStyle(
-                              color: ex.sub2VideoUrl.isNotEmpty
-                                  ? skipBlue
-                                  : textSecondary,
-                              fontSize: 10,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-            ],
+            ),
+            _detailRow(
+              label: 'Alternatives',
+              child: hasAlts
+                  ? _altsLine(ex)
+                  : const Text('—',
+                      style: TextStyle(color: textSecondary, fontSize: 12)),
+            ),
+            _notesRow(hasNotes ? ex.notes : ''),
             const SizedBox(height: 8),
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,
@@ -378,4 +311,117 @@ class _ExerciseDetailState extends State<ExerciseDetail> {
       ],
     );
   }
+
+  Widget _detailRow({required String label, required Widget child}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 1),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 78,
+            child: Text(
+              label,
+              style: const TextStyle(
+                color: textSecondary,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          Expanded(child: child),
+        ],
+      ),
+    );
+  }
+
+  Widget _altsLine(ExerciseRow ex) {
+    final parts = <_AltPart>[];
+    if (ex.sub1.trim().isNotEmpty) {
+      parts.add(_AltPart(ex.sub1, ex.sub1VideoUrl));
+    }
+    if (ex.sub2.trim().isNotEmpty) {
+      parts.add(_AltPart(ex.sub2, ex.sub2VideoUrl));
+    }
+    return Text.rich(
+      TextSpan(
+        children: [
+          for (var i = 0; i < parts.length; i++) ...[
+            if (i > 0)
+              const TextSpan(
+                text: ', ',
+                style: TextStyle(color: textSecondary, fontSize: 12),
+              ),
+            TextSpan(
+              text: parts[i].name,
+              style: TextStyle(
+                color: parts[i].url.isNotEmpty ? skipBlue : textSecondary,
+                fontSize: 12,
+              ),
+              recognizer: parts[i].url.isNotEmpty
+                  ? (TapGestureRecognizer()
+                    ..onTap = () => _openUrl(parts[i].url))
+                  : null,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _notesRow(String notes) {
+    if (notes.trim().isEmpty) {
+      return _detailRow(
+        label: 'Notes',
+        child: const Text('—',
+            style: TextStyle(color: textSecondary, fontSize: 12)),
+      );
+    }
+    // "Long" notes default to collapsed so the detail card height stays bounded
+    // and doesn't push the exercise grid above off-screen. User can tap "more"
+    // to expand inline.
+    final isLong = notes.contains('\n') || notes.trim().length > 80;
+    final collapsed = isLong && !_notesExpanded;
+    return _detailRow(
+      label: 'Notes',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            notes,
+            maxLines: collapsed ? 1 : null,
+            overflow:
+                collapsed ? TextOverflow.ellipsis : TextOverflow.clip,
+            style: const TextStyle(
+              color: textSecondary,
+              fontSize: 12,
+              fontStyle: FontStyle.italic,
+            ),
+          ),
+          if (isLong)
+            GestureDetector(
+              onTap: () =>
+                  setState(() => _notesExpanded = !_notesExpanded),
+              child: Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  _notesExpanded ? 'less' : 'more',
+                  style: const TextStyle(
+                    color: textSecondary,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AltPart {
+  const _AltPart(this.name, this.url);
+  final String name;
+  final String url;
 }

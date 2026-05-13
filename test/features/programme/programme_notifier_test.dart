@@ -261,6 +261,50 @@ void main() {
       expect(container.read(programmeNameProvider), 'first');
     });
 
+    test('switchProgramme re-emits weeks/days for the new programme',
+        () async {
+      final notifier = container.read(programmeNotifierProvider.notifier);
+      await notifier.importProgramme(sampleJson, 'first');
+      await notifier.importProgramme(sampleJsonTwo, 'second');
+      // After importing 'second', it's the active programme.
+      expect(container.read(programmeNameProvider), 'second');
+
+      // Subscribe to weeksProvider mirroring the screen's `ref.watch`.
+      final weekEmissions = <List<int>>[];
+      final weekSub = container.listen<AsyncValue<List<int>>>(
+        weeksProvider,
+        (_, next) {
+          final v = next.value;
+          if (v != null) weekEmissions.add(v);
+        },
+        fireImmediately: true,
+      );
+
+      // Drain the initial 'second' emission.
+      while (weekEmissions.isEmpty) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(weekEmissions.first, [1]);
+      weekEmissions.clear();
+
+      // Switch back to 'first' (which has weeks [1, 2]).
+      await notifier.switchProgramme('first');
+      expect(container.read(programmeNameProvider), 'first');
+      expect(notifier.state.selectedWeek, isNull,
+          reason: 'switchProgramme should reset selectedWeek');
+
+      // Wait for the new emission.
+      final start = DateTime.now();
+      while (weekEmissions.isEmpty &&
+          DateTime.now().difference(start).inMilliseconds < 1500) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      weekSub.close();
+      expect(weekEmissions, isNotEmpty,
+          reason: 'weeksProvider must re-emit after switchProgramme');
+      expect(weekEmissions.last, [1, 2]);
+    });
+
     test('deleteProgramme clears name and resets selection state',
         () async {
       final notifier = container.read(programmeNotifierProvider.notifier);
@@ -271,7 +315,6 @@ void main() {
       final exs =
           await firstStream(container, exercisesProvider(const WeekDay(1, 'Day A')));
       notifier.selectExercise(exs.first);
-      notifier.setShowTable(true);
       notifier.setShowHistory(true);
 
       await notifier.deleteProgramme();
@@ -281,7 +324,6 @@ void main() {
       expect(state.selectedWeek, isNull);
       expect(state.selectedDay, isNull);
       expect(state.selectedExercise, isNull);
-      expect(state.showTable, isFalse);
       expect(state.showHistory, isFalse);
     });
   });

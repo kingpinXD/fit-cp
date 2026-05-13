@@ -138,7 +138,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _showSwitcher() async {
-    final available = await ref.read(availableProgrammesProvider.future);
+    // Don't use the StreamProvider's .future — drift streams are lazy and
+    // never resolve without an active listener. Subscribe directly.
+    final available = await ref
+        .read(programmeRepositoryProvider)
+        .getAvailableProgrammes()
+        .first;
     if (!mounted || available.isEmpty) return;
     final picked = await showDialog<String>(
       context: context,

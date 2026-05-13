@@ -114,6 +114,10 @@ class ProgrammeRepository {
   Stream<List<ExerciseRow>> getExercises(int weekNumber, String dayName) =>
       _db.exerciseDao.watchExercises(getProgrammeName(), weekNumber, dayName);
 
+  Stream<List<ExerciseRow>> getExercisesByName(
+          String name, int weekNumber, String dayName) =>
+      _db.exerciseDao.watchExercises(name, weekNumber, dayName);
+
   Stream<List<int>> getDistinctWeeks() =>
       _db.exerciseDao.watchDistinctWeeks(getProgrammeName());
 
@@ -123,8 +127,14 @@ class ProgrammeRepository {
   Stream<List<String>> getDistinctDays(int weekNumber) =>
       _db.exerciseDao.watchDistinctDays(getProgrammeName(), weekNumber);
 
+  Stream<List<String>> getDistinctDaysByName(String name, int weekNumber) =>
+      _db.exerciseDao.watchDistinctDays(name, weekNumber);
+
   Stream<List<String>> getCompletedDays(int weekNumber) =>
       _db.exerciseDao.watchCompletedDays(getProgrammeName(), weekNumber);
+
+  Stream<List<String>> getCompletedDaysByName(String name, int weekNumber) =>
+      _db.exerciseDao.watchCompletedDays(name, weekNumber);
 
   Stream<List<int>> getCompletedWeeks() =>
       _db.exerciseDao.watchCompletedWeeks(getProgrammeName());
@@ -135,12 +145,19 @@ class ProgrammeRepository {
   Future<DayInfo?> getFirstIncompleteDay() =>
       _db.exerciseDao.getFirstIncompleteDay(getProgrammeName());
 
+  Future<DayInfo?> getFirstIncompleteDayForName(String name) =>
+      _db.exerciseDao.getFirstIncompleteDay(name);
+
   Stream<ExerciseLogRow?> getLog(int exerciseId) =>
       _db.exerciseLogDao.watchLog(exerciseId);
 
   Stream<List<ExerciseLogRow>> getLogsForDay(int weekNumber, String dayName) =>
       _db.exerciseLogDao
           .watchLogsForDay(getProgrammeName(), weekNumber, dayName);
+
+  Stream<List<ExerciseLogRow>> getLogsForDayByName(
+          String name, int weekNumber, String dayName) =>
+      _db.exerciseLogDao.watchLogsForDay(name, weekNumber, dayName);
 
   Future<ExerciseLogRow?> getLogSync(int exerciseId) =>
       _db.exerciseLogDao.getLogSync(exerciseId);

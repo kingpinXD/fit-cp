@@ -24,12 +24,17 @@ final programmeRepositoryProvider = Provider<ProgrammeRepository>((ref) {
 });
 
 // ---- Streams scoped to the active programme name ----
+//
+// Every provider below passes the active name explicitly to the repo so the
+// stream is keyed off the in-memory `programmeNameProvider` value rather than
+// `SharedPreferences`. Reading prefs inside the stream is racy on Android —
+// `setString` returns before the platform commits the write — and produced
+// stale subscriptions on switch.
 
 final hasProgrammeProvider = StreamProvider<bool>((ref) {
   final repo = ref.watch(programmeRepositoryProvider);
-  // Re-fire when the active name changes.
-  ref.watch(programmeNameProvider);
-  return repo.hasProgramme();
+  final name = ref.watch(programmeNameProvider);
+  return repo.hasProgrammeByName(name);
 });
 
 final programmeNameProvider =
@@ -44,27 +49,27 @@ class ProgrammeNameNotifier extends Notifier<String> {
 
 final weeksProvider = StreamProvider<List<int>>((ref) {
   final repo = ref.watch(programmeRepositoryProvider);
-  ref.watch(programmeNameProvider);
-  return repo.getDistinctWeeks();
+  final name = ref.watch(programmeNameProvider);
+  return repo.getDistinctWeeksByName(name);
 });
 
 final completedWeeksProvider = StreamProvider<List<int>>((ref) {
   final repo = ref.watch(programmeRepositoryProvider);
-  ref.watch(programmeNameProvider);
-  return repo.getCompletedWeeks();
+  final name = ref.watch(programmeNameProvider);
+  return repo.getCompletedWeeksByName(name);
 });
 
 final daysProvider = StreamProvider.family<List<String>, int>((ref, week) {
   final repo = ref.watch(programmeRepositoryProvider);
-  ref.watch(programmeNameProvider);
-  return repo.getDistinctDays(week);
+  final name = ref.watch(programmeNameProvider);
+  return repo.getDistinctDaysByName(name, week);
 });
 
 final completedDaysProvider =
     StreamProvider.family<List<String>, int>((ref, week) {
   final repo = ref.watch(programmeRepositoryProvider);
-  ref.watch(programmeNameProvider);
-  return repo.getCompletedDays(week);
+  final name = ref.watch(programmeNameProvider);
+  return repo.getCompletedDaysByName(name, week);
 });
 
 class WeekDay {
@@ -84,15 +89,15 @@ class WeekDay {
 final exercisesProvider =
     StreamProvider.family<List<ExerciseRow>, WeekDay>((ref, wd) {
   final repo = ref.watch(programmeRepositoryProvider);
-  ref.watch(programmeNameProvider);
-  return repo.getExercises(wd.week, wd.day);
+  final name = ref.watch(programmeNameProvider);
+  return repo.getExercisesByName(name, wd.week, wd.day);
 });
 
 final exerciseLogsProvider =
     StreamProvider.family<List<ExerciseLogRow>, WeekDay>((ref, wd) {
   final repo = ref.watch(programmeRepositoryProvider);
-  ref.watch(programmeNameProvider);
-  return repo.getLogsForDay(wd.week, wd.day);
+  final name = ref.watch(programmeNameProvider);
+  return repo.getLogsForDayByName(name, wd.week, wd.day);
 });
 
 final selectedExerciseLogProvider =

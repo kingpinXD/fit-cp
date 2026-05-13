@@ -61,7 +61,12 @@ class WeekDropdown extends StatelessWidget {
                     value: i,
                     child: Row(
                       children: [
-                        Text('Week ${weeks[i]}'),
+                        Flexible(
+                          child: Text(
+                            'Week ${weeks[i]}',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                         if (completedWeeks.contains(weeks[i]))
                           const Text(
                             ' ✓',
@@ -136,7 +141,12 @@ class DayDropdown extends StatelessWidget {
                     value: i,
                     child: Row(
                       children: [
-                        Text('Day ${i + 1}: ${days[i]}'),
+                        Flexible(
+                          child: Text(
+                            'Day ${i + 1}: ${days[i]}',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                         if (completedDays.contains(days[i]))
                           const Text(
                             ' ✓',

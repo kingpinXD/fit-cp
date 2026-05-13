@@ -8,7 +8,6 @@ import 'programme_notifier.dart';
 import 'programme_providers.dart';
 import 'widgets/exercise_detail.dart';
 import 'widgets/exercise_list_item.dart';
-import 'widgets/exercise_table.dart';
 import 'widgets/history_overlay.dart';
 import 'widgets/programme_picker_dialog.dart';
 import 'widgets/week_day_dropdowns.dart';
@@ -23,12 +22,11 @@ class ProgrammeScreen extends ConsumerStatefulWidget {
 }
 
 class _ProgrammeScreenState extends ConsumerState<ProgrammeScreen> {
-  int _weekIndex = 0;
-  int _dayIndex = 0;
-  bool _initialSelectionDone = false;
-
   @override
   Widget build(BuildContext context) {
+    // Wake the notifier on first frame so preload of bundled programmes
+    // starts even on the import screen (which doesn't otherwise touch it).
+    ref.watch(programmeNotifierProvider);
     final hasProgrammeAsync = ref.watch(hasProgrammeProvider);
     return hasProgrammeAsync.when(
       loading: () => const Scaffold(
@@ -50,19 +48,20 @@ class _ProgrammeScreenState extends ConsumerState<ProgrammeScreen> {
 
     final weeks = weeksAsync.value ?? const <int>[];
     final completedWeeks = completedWeeksAsync.value ?? const <int>[];
+    final weeksReady = weeksAsync.hasValue && !weeksAsync.isLoading;
 
-    // Auto-select initial week once weeks load.
-    if (weeks.isNotEmpty && state.selectedWeek == null) {
+    // Auto-select initial week once weeks load. We only act on `ready` data so
+    // we don't pick from the previous programme's stale weeks during a switch.
+    if (weeksReady && weeks.isNotEmpty && state.selectedWeek == null) {
       final target = state.initialDay?.weekNumber ?? weeks.last;
       final idx = weeks.indexOf(target).clamp(0, weeks.length - 1);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         notifier.selectWeek(weeks[idx]);
-        setState(() => _weekIndex = idx);
       });
     }
 
-    final selectedWeek = state.selectedWeek ?? weeks.firstOrNull;
+    final selectedWeek = state.selectedWeek;
     final daysAsync = selectedWeek == null
         ? const AsyncValue<List<String>>.data(<String>[])
         : ref.watch(daysProvider(selectedWeek));
@@ -71,35 +70,37 @@ class _ProgrammeScreenState extends ConsumerState<ProgrammeScreen> {
         : ref.watch(completedDaysProvider(selectedWeek));
     final days = daysAsync.value ?? const <String>[];
     final completedDays = completedDaysAsync.value ?? const <String>[];
+    final daysReady = daysAsync.hasValue && !daysAsync.isLoading;
 
-    if (days.isNotEmpty &&
+    if (daysReady &&
+        days.isNotEmpty &&
         selectedWeek != null &&
         state.selectedDay == null) {
+      // Consume `initialDay` once: if it matches the selected week and lives in
+      // the loaded day list, jump there; otherwise fall back to the last day on
+      // first run, or the first day on subsequent week changes.
+      final initial = state.initialDay;
+      String? target;
+      if (initial != null && initial.weekNumber == selectedWeek) {
+        final idx = days.indexOf(initial.dayName);
+        if (idx >= 0) target = days[idx];
+      }
+      target ??= initial == null ? days.last : days.first;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        if (!_initialSelectionDone &&
-            state.initialDay != null &&
-            state.initialDay!.weekNumber == selectedWeek) {
-          final idx = days.indexOf(state.initialDay!.dayName);
-          if (idx >= 0) {
-            setState(() {
-              _dayIndex = idx;
-              _initialSelectionDone = true;
-            });
-            notifier.selectDay(days[idx]);
-          }
-        } else if (!_initialSelectionDone && state.initialDay == null) {
-          setState(() {
-            _dayIndex = days.length - 1;
-            _initialSelectionDone = true;
-          });
-          notifier.selectDay(days.last);
-        } else {
-          setState(() => _dayIndex = 0);
-          notifier.selectDay(days.first);
-        }
+        notifier.selectDay(target!);
+        if (initial != null) notifier.clearInitialDay();
       });
     }
+
+    // Derive the dropdown indices from notifier state — single source of truth.
+    final weekIndex = (selectedWeek != null && weeks.contains(selectedWeek))
+        ? weeks.indexOf(selectedWeek)
+        : 0;
+    final dayIndex =
+        (state.selectedDay != null && days.contains(state.selectedDay))
+            ? days.indexOf(state.selectedDay!)
+            : 0;
 
     final selectedDay = state.selectedDay;
     final exercisesAsync = (selectedWeek != null && selectedDay != null)
@@ -131,7 +132,14 @@ class _ProgrammeScreenState extends ConsumerState<ProgrammeScreen> {
             Column(
               children: [
                 _topBar(programmeName),
-                _dropdownRow(weeks, completedWeeks, days, completedDays),
+                _dropdownRow(
+                  weeks,
+                  completedWeeks,
+                  days,
+                  completedDays,
+                  weekIndex,
+                  dayIndex,
+                ),
                 Expanded(
                   child: GridView.count(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -148,33 +156,17 @@ class _ProgrammeScreenState extends ConsumerState<ProgrammeScreen> {
                           log: logsById[ex.id],
                           onTap: () {
                             notifier.selectExercise(ex);
-                            notifier.setShowTable(false);
                             notifier.setShowHistory(false);
                           },
                           onLongPress: () {
                             notifier.selectExercise(ex);
-                            notifier.setShowTable(false);
                             notifier.setShowHistory(true);
                           },
                         ),
-                      _ShowTableTile(
-                        isSelected: state.showTable,
-                        onTap: () {
-                          notifier.selectExercise(null);
-                          notifier.setShowTable(true);
-                        },
-                      ),
                     ],
                   ),
                 ),
-                if (state.showTable)
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: ExerciseTable(exercises: exercises),
-                    ),
-                  )
-                else if (state.selectedExercise != null)
+                if (state.selectedExercise != null)
                   Padding(
                     padding: const EdgeInsets.symmetric(
                         horizontal: 16, vertical: 4),
@@ -263,6 +255,8 @@ class _ProgrammeScreenState extends ConsumerState<ProgrammeScreen> {
     List<int> completedWeeks,
     List<String> days,
     List<String> completedDays,
+    int weekIndex,
+    int dayIndex,
   ) {
     final notifier = ref.read(programmeNotifierProvider.notifier);
     final scheme = Theme.of(context).colorScheme;
@@ -280,16 +274,11 @@ class _ProgrammeScreenState extends ConsumerState<ProgrammeScreen> {
                 child: WeekDropdown(
                   weeks: weeks,
                   completedWeeks: completedWeeks,
-                  selectedIndex: _weekIndex,
+                  selectedIndex: weekIndex,
                   onSelected: (i) {
-                    setState(() {
-                      _weekIndex = i;
-                      _initialSelectionDone = false;
-                    });
                     notifier.selectWeek(weeks[i]);
                     notifier.selectDay(null);
                     notifier.selectExercise(null);
-                    notifier.setShowTable(false);
                   },
                 ),
               ),
@@ -298,40 +287,14 @@ class _ProgrammeScreenState extends ConsumerState<ProgrammeScreen> {
                 child: DayDropdown(
                   days: days,
                   completedDays: completedDays,
-                  selectedIndex: _dayIndex,
+                  selectedIndex: dayIndex,
                   onSelected: (i) {
-                    setState(() => _dayIndex = i);
                     notifier.selectDay(days[i]);
                     notifier.selectExercise(null);
-                    notifier.setShowTable(false);
                   },
                 ),
               ),
             ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ShowTableTile extends StatelessWidget {
-  const _ShowTableTile({required this.isSelected, required this.onTap});
-
-  final bool isSelected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Center(
-        child: Text(
-          'Show Table',
-          style: TextStyle(
-            color: isSelected ? Colors.white : textSecondary,
-            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-            fontSize: 14,
           ),
         ),
       ),
@@ -365,8 +328,14 @@ class _ImportVariantState extends ConsumerState<_ImportVariant> {
   }
 
   void _showPicker() async {
-    final available =
-        await ref.read(availableProgrammesProvider.future);
+    await ref.read(programmeNotifierProvider.notifier).bootstrapped;
+    if (!mounted) return;
+    // Don't use the StreamProvider's .future — drift streams are lazy and
+    // never resolve without an active listener. Subscribe directly.
+    final available = await ref
+        .read(programmeRepositoryProvider)
+        .getAvailableProgrammes()
+        .first;
     if (!mounted || available.isEmpty) return;
     final picked = await showDialog<String>(
       context: context,
