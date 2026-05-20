@@ -71,6 +71,15 @@ func (s *statusRecorder) Write(b []byte) (int, error) {
 	return n, err
 }
 
+// Flush forwards to the underlying ResponseWriter so handlers can stream
+// chunked responses (e.g. heartbeat keepalives for long agent runs). Without
+// this, http.Flusher type assertions on the wrapped writer fail.
+func (s *statusRecorder) Flush() {
+	if f, ok := s.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
 // LoggerMiddleware logs every request with method, path, status, duration, request-id
 // and uid (if auth has run).
 func LoggerMiddleware(next http.Handler) http.Handler {

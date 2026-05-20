@@ -1,13 +1,22 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
+	"sync"
+	"time"
 
 	"github.com/kingpinXD/fit-cp/backend/internal/httpio"
 )
+
+// heartbeatInterval is how often the streaming response flushes a single
+// whitespace byte while the agent loop runs. Keeps mobile TCP sockets warm
+// so phones don't drop the long-held HTTP connection. JSON ignores leading
+// whitespace so the prefix doesn't corrupt the eventual response body.
+const heartbeatInterval = 10 * time.Second
 
 // API holds the dependencies the agent HTTP handler needs. Constructed once
 // at startup in main.go and passed into the router.
@@ -34,8 +43,23 @@ type chatResponseBody struct {
 	Reply    string    `json:"reply"`
 }
 
+type chatErrorBody struct {
+	Error chatErrorPayload `json:"error"`
+}
+
+type chatErrorPayload struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
 // Chat handles POST /v1/agent/chat. The system prompt is added internally so
 // callers never include it; including one in the request is rejected.
+//
+// Validation errors return the usual 4xx + error body. Once validation passes
+// we commit to a 200 streaming response: a heartbeat goroutine writes a single
+// space byte every 10s to keep the TCP connection warm while the agent loop
+// runs, and the final JSON body lands at the end. Agent-side failures after
+// that point are reported in the body as {"error": {...}} with status 200.
 func (a *API) Chat(w http.ResponseWriter, r *http.Request) {
 	if a == nil || a.Client == nil {
 		httpio.WriteError(w, "agent_unavailable", http.StatusServiceUnavailable, "agent endpoint is not configured")
@@ -62,22 +86,92 @@ func (a *API) Chat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		httpio.WriteError(w, "agent_error", http.StatusInternalServerError, "response writer does not support streaming")
+		return
+	}
+
 	model := body.Model
 	if model == "" {
 		model = a.DefaultModel
 	}
 
-	resp, err := Run(r.Context(), a.Client, a.Tools, Request{Model: model, Messages: body.Messages, Mode: body.Mode})
-	if err != nil {
-		if errors.Is(err, ErrMaxIterations) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	flusher.Flush()
+
+	resp, runErr := runWithHeartbeat(r.Context(), w, flusher, func(ctx context.Context) (Response, error) {
+		return Run(ctx, a.Client, a.Tools, Request{Model: model, Messages: body.Messages, Mode: body.Mode})
+	})
+
+	if runErr != nil {
+		if errors.Is(runErr, ErrMaxIterations) {
 			slog.Warn("agent hit max iterations", "model", model)
-			httpio.WriteError(w, "agent_max_iterations", http.StatusInternalServerError, "agent exceeded maximum iterations")
+			writeStreamingError(w, flusher, "agent_max_iterations", "agent exceeded maximum iterations")
 			return
 		}
-		slog.Error("agent run", "err", err)
-		httpio.WriteError(w, "agent_error", http.StatusInternalServerError, "agent failed to produce a reply")
+		slog.Error("agent run", "err", runErr)
+		writeStreamingError(w, flusher, "agent_error", "agent failed to produce a reply")
 		return
 	}
 
-	httpio.WriteJSON(w, http.StatusOK, chatResponseBody{Messages: resp.Messages, Reply: resp.Reply})
+	out, err := json.Marshal(chatResponseBody{Messages: resp.Messages, Reply: resp.Reply})
+	if err != nil {
+		slog.Error("agent response marshal", "err", err)
+		writeStreamingError(w, flusher, "agent_error", "failed to encode reply")
+		return
+	}
+	_, _ = w.Write(out)
+	flusher.Flush()
+}
+
+// runWithHeartbeat invokes fn while a background goroutine flushes a single
+// space byte to the response every heartbeatInterval. Writes to w are
+// serialised by a mutex because http.ResponseWriter is not safe for concurrent
+// use. The heartbeat goroutine stops before fn's result is returned.
+func runWithHeartbeat(
+	parent context.Context,
+	w http.ResponseWriter,
+	flusher http.Flusher,
+	fn func(context.Context) (Response, error),
+) (Response, error) {
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+
+	var mu sync.Mutex
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(heartbeatInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				mu.Lock()
+				_, _ = w.Write([]byte(" "))
+				flusher.Flush()
+				mu.Unlock()
+			}
+		}
+	}()
+
+	resp, err := fn(ctx)
+	cancel()
+	<-done
+
+	mu.Lock()
+	defer mu.Unlock()
+	return resp, err
+}
+
+func writeStreamingError(w http.ResponseWriter, flusher http.Flusher, code, message string) {
+	out, err := json.Marshal(chatErrorBody{Error: chatErrorPayload{Code: code, Message: message}})
+	if err != nil {
+		return
+	}
+	_, _ = w.Write(out)
+	flusher.Flush()
 }
