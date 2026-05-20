@@ -41,9 +41,19 @@ func TestCoachSystemPromptCoversKeyConcepts(t *testing.T) {
 		"Cap RPE at 7",
 		"Skip exercises that load the injured area",
 		"Between blocks, you MAY swap",
+		// New tag taxonomy.
+		"barbell, dumbbell, cable, machine",
+		"compound, isolation",
+		"name_contains",
 	} {
 		if !strings.Contains(coachSystemPrompt, want) {
 			t.Errorf("coach prompt missing %q", want)
+		}
+	}
+	// "level" / "muscle" / "equipment" should not appear as tool param names.
+	for _, banned := range []string{`"muscle":`, `"equipment":`, `"level":`} {
+		if strings.Contains(coachSystemPrompt, banned) {
+			t.Errorf("coach prompt should not contain old tool param %q", banned)
 		}
 	}
 	// The Coach must not teach the model to use placeholder day labels — the

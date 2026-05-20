@@ -1,72 +1,52 @@
--- name: ListExercises :many
-SELECT e.id, e.name, e.force, e.level, e.mechanic, e.equipment,
-       e.category, e.instructions, e.image_urls,
-       e.created_at, e.updated_at
-FROM exercises e
+-- name: SearchExercises :many
+-- Filters by an optional tag (exact match against the tags array) and an
+-- optional substring on the display name. Used by the search_exercises tool.
+SELECT id, name, tags, video_url
+FROM exercises
 WHERE
-  (sqlc.narg('muscle')::text    IS NULL OR EXISTS (
-     SELECT 1 FROM exercise_muscles em
-     WHERE em.exercise_id = e.id AND em.muscle = sqlc.narg('muscle')::text))
-  AND (sqlc.narg('equipment')::text IS NULL OR e.equipment = sqlc.narg('equipment')::text)
-  AND (sqlc.narg('level')::text     IS NULL OR e.level     = sqlc.narg('level')::text)
-  AND (sqlc.narg('q')::text         IS NULL OR e.name ILIKE '%' || sqlc.narg('q')::text || '%')
-ORDER BY e.name
-LIMIT  sqlc.arg('lim')
-OFFSET sqlc.arg('off');
-
--- name: CountExercises :one
-SELECT COUNT(*) FROM exercises e
-WHERE
-  (sqlc.narg('muscle')::text    IS NULL OR EXISTS (
-     SELECT 1 FROM exercise_muscles em
-     WHERE em.exercise_id = e.id AND em.muscle = sqlc.narg('muscle')::text))
-  AND (sqlc.narg('equipment')::text IS NULL OR e.equipment = sqlc.narg('equipment')::text)
-  AND (sqlc.narg('level')::text     IS NULL OR e.level     = sqlc.narg('level')::text)
-  AND (sqlc.narg('q')::text         IS NULL OR e.name ILIKE '%' || sqlc.narg('q')::text || '%');
+  (sqlc.narg('tag')::text          IS NULL OR sqlc.narg('tag')::text = ANY(tags))
+  AND (sqlc.narg('name_contains')::text IS NULL OR name ILIKE '%' || sqlc.narg('name_contains')::text || '%')
+ORDER BY name
+LIMIT sqlc.arg('lim');
 
 -- name: GetExerciseByID :one
-SELECT id, name, force, level, mechanic, equipment,
-       category, instructions, image_urls,
-       created_at, updated_at
+SELECT id, name, video_url, tags, created_at, updated_at
 FROM exercises
 WHERE id = $1;
-
--- name: GetMusclesForExercise :many
-SELECT muscle, role
-FROM exercise_muscles
-WHERE exercise_id = $1
-ORDER BY role, muscle;
-
--- name: GetMusclesForExercises :many
-SELECT exercise_id, muscle, role
-FROM exercise_muscles
-WHERE exercise_id = ANY($1::text[])
-ORDER BY exercise_id, role, muscle;
-
--- name: UpsertExercise :exec
-INSERT INTO exercises (id, name, force, level, mechanic, equipment, category, instructions, image_urls)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-ON CONFLICT (id) DO UPDATE SET
-  name         = EXCLUDED.name,
-  force        = EXCLUDED.force,
-  level        = EXCLUDED.level,
-  mechanic     = EXCLUDED.mechanic,
-  equipment    = EXCLUDED.equipment,
-  category     = EXCLUDED.category,
-  instructions = EXCLUDED.instructions,
-  image_urls   = EXCLUDED.image_urls,
-  updated_at   = now();
-
--- name: ExerciseExists :one
-SELECT EXISTS(SELECT 1 FROM exercises WHERE id = $1);
 
 -- name: ExerciseExistsByIDs :many
 SELECT id FROM exercises WHERE id = ANY($1::text[]);
 
--- name: DeleteMusclesForExercise :exec
-DELETE FROM exercise_muscles WHERE exercise_id = $1;
+-- name: UpsertExercise :exec
+-- Idempotent insert. On conflict, only updates fields when the new value adds
+-- information: name stays in sync, video_url fills in when previously NULL,
+-- tags merge as a set union.
+INSERT INTO exercises (id, name, video_url, tags)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (id) DO UPDATE SET
+  name       = EXCLUDED.name,
+  video_url  = COALESCE(exercises.video_url, EXCLUDED.video_url),
+  tags       = ARRAY(SELECT DISTINCT unnest(exercises.tags || EXCLUDED.tags)),
+  updated_at = now();
 
--- name: InsertMuscle :exec
-INSERT INTO exercise_muscles (exercise_id, muscle, role)
-VALUES ($1, $2, $3)
+-- name: InsertAlternative :exec
+INSERT INTO exercise_alternatives (exercise_id, alternative_id)
+VALUES ($1, $2)
+ON CONFLICT DO NOTHING;
+
+-- name: ListAlternativesForExercise :many
+SELECT alternative_id FROM exercise_alternatives WHERE exercise_id = $1 ORDER BY alternative_id;
+
+-- name: UpsertProgrammeCatalog :exec
+INSERT INTO programmes_catalog (id, name, family, days_per_week, source_path)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (id) DO UPDATE SET
+  name          = EXCLUDED.name,
+  family        = EXCLUDED.family,
+  days_per_week = EXCLUDED.days_per_week,
+  source_path   = EXCLUDED.source_path;
+
+-- name: InsertProgrammeExercise :exec
+INSERT INTO programme_exercises (programme_id, exercise_id)
+VALUES ($1, $2)
 ON CONFLICT DO NOTHING;

@@ -141,8 +141,8 @@ log "migrate: applying schema"
 migrate -path "${BACKEND_DIR}/migrations" -database "${migrate_url}" up || warn "migrate up returned non-zero (likely 'no change')"
 ok "schema applied"
 
-log "seed: loading exercise catalog"
-( cd "${BACKEND_DIR}" && DATABASE_URL="${migrate_url}" go run ./cmd/seed )
+log "seed: loading exercise catalog from XLSX corpus"
+( cd "${BACKEND_DIR}" && DATABASE_URL="${migrate_url}" go run ./cmd/seed_xlsx )
 ok "seed complete"
 
 # ---------- step 3: GCP APIs + Artifact Registry ------------------------

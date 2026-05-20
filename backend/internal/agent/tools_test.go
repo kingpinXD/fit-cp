@@ -30,16 +30,15 @@ func newStructuralRegistry() *agent.Registry {
 }
 
 type toolResult struct {
-	ID             string   `json:"id"`
-	Name           string   `json:"name"`
-	Level          string   `json:"level"`
-	Equipment      string   `json:"equipment,omitempty"`
-	PrimaryMuscles []string `json:"primary_muscles"`
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Tags     []string `json:"tags"`
+	VideoURL string   `json:"video_url,omitempty"`
 }
 
-func TestSearchExercisesByMuscle(t *testing.T) {
+func TestSearchExercisesByTag(t *testing.T) {
 	reg := newCatalogRegistry(t)
-	out, err := reg.Execute(context.Background(), "search_exercises", `{"muscle":"biceps"}`)
+	out, err := reg.Execute(context.Background(), "search_exercises", `{"tag":"biceps"}`)
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
@@ -53,17 +52,44 @@ func TestSearchExercisesByMuscle(t *testing.T) {
 	names := map[string]bool{}
 	for _, r := range got {
 		names[r.Name] = true
-		if r.Level == "" {
-			t.Errorf("level missing on %s", r.ID)
-		}
-		if len(r.PrimaryMuscles) == 0 || r.PrimaryMuscles[0] != "biceps" {
-			t.Errorf("primary muscles for %s: %v", r.ID, r.PrimaryMuscles)
+		if !containsString(r.Tags, "biceps") {
+			t.Errorf("tags for %s missing biceps: %v", r.ID, r.Tags)
 		}
 	}
 	for _, want := range []string{"Barbell Curl", "Hammer Curl"} {
 		if !names[want] {
 			t.Errorf("missing %q in results: %v", want, names)
 		}
+	}
+}
+
+func TestSearchExercisesByNameContains(t *testing.T) {
+	reg := newCatalogRegistry(t)
+	out, err := reg.Execute(context.Background(), "search_exercises", `{"name_contains":"curl"}`)
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	var got []toolResult
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("decode: %v: %s", err, out)
+	}
+	if len(got) != 2 {
+		t.Fatalf("want 2 'curl' exercises, got %d (%v)", len(got), got)
+	}
+}
+
+func TestSearchExercisesTagAndNameContains(t *testing.T) {
+	reg := newCatalogRegistry(t)
+	out, err := reg.Execute(context.Background(), "search_exercises", `{"tag":"biceps","name_contains":"hammer"}`)
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	var got []toolResult
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("decode: %v: %s", err, out)
+	}
+	if len(got) != 1 || got[0].Name != "Hammer Curl" {
+		t.Errorf("want only Hammer Curl, got %v", got)
 	}
 }
 
@@ -82,9 +108,9 @@ func TestSearchExercisesLimitClampedTo25(t *testing.T) {
 	}
 }
 
-func TestSearchExercisesUnknownMuscleReturnsEmptyArray(t *testing.T) {
+func TestSearchExercisesUnknownTagReturnsEmptyArray(t *testing.T) {
 	reg := newCatalogRegistry(t)
-	out, err := reg.Execute(context.Background(), "search_exercises", `{"muscle":"telekinesis"}`)
+	out, err := reg.Execute(context.Background(), "search_exercises", `{"tag":"telekinesis"}`)
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
@@ -106,6 +132,15 @@ func TestSearchExercisesEmptyArgsUsesDefaults(t *testing.T) {
 	if len(got) != 3 {
 		t.Errorf("want 3 fixture exercises, got %d", len(got))
 	}
+}
+
+func containsString(xs []string, want string) bool {
+	for _, x := range xs {
+		if x == want {
+			return true
+		}
+	}
+	return false
 }
 
 func TestSearchExercisesUnknownToolErrors(t *testing.T) {

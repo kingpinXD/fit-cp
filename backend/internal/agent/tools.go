@@ -83,20 +83,18 @@ const (
 // searchExercisesArgs is the model-facing parameter shape. JSON tag names
 // match the JSON Schema in the tool definition exactly.
 type searchExercisesArgs struct {
-	Muscle    string `json:"muscle"`
-	Equipment string `json:"equipment"`
-	Level     string `json:"level"`
-	Limit     int    `json:"limit"`
+	Tag          string `json:"tag"`
+	NameContains string `json:"name_contains"`
+	Limit        int    `json:"limit"`
 }
 
-// searchExercisesResult is a deliberately slim DTO. Instructions/imageURLs are
-// stripped so the tool response stays small in tokens.
+// searchExercisesResult is a deliberately slim DTO. Tags carry equipment +
+// muscle + pattern info so the model can self-filter without a follow-up.
 type searchExercisesResult struct {
-	ID             string   `json:"id"`
-	Name           string   `json:"name"`
-	Level          string   `json:"level"`
-	Equipment      string   `json:"equipment,omitempty"`
-	PrimaryMuscles []string `json:"primary_muscles"`
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Tags     []string `json:"tags"`
+	VideoURL string   `json:"video_url,omitempty"`
 }
 
 func searchExercisesTool(q *db.Queries) (ToolDef, ToolHandler) {
@@ -106,17 +104,13 @@ func searchExercisesTool(q *db.Queries) (ToolDef, ToolHandler) {
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"muscle": map[string]any{
+				"tag": map[string]any{
 					"type":        "string",
-					"description": "Primary muscle group (e.g. biceps, quadriceps, chest)",
+					"description": "Filter to exercises tagged with this exact value (e.g. 'chest', 'barbell', 'compound')",
 				},
-				"equipment": map[string]any{
+				"name_contains": map[string]any{
 					"type":        "string",
-					"description": "Required equipment (barbell, dumbbell, body only, ...)",
-				},
-				"level": map[string]any{
-					"type": "string",
-					"enum": []string{"beginner", "intermediate", "expert"},
+					"description": "Case-insensitive substring match on the exercise display name",
 				},
 				"limit": map[string]any{
 					"type":        "integer",
@@ -146,51 +140,27 @@ func runSearchExercises(ctx context.Context, q *db.Queries, args searchExercises
 		limit = searchExercisesMaxLimit
 	}
 
-	params := db.ListExercisesParams{
-		Muscle:    optText(args.Muscle),
-		Equipment: optText(args.Equipment),
-		Level:     optText(args.Level),
-		Off:       0,
-		Lim:       int32(limit),
-	}
-	rows, err := q.ListExercises(ctx, params)
+	rows, err := q.SearchExercises(ctx, db.SearchExercisesParams{
+		Tag:          optText(args.Tag),
+		NameContains: optText(args.NameContains),
+		Lim:          int32(limit),
+	})
 	if err != nil {
-		return "", fmt.Errorf("list exercises: %w", err)
+		return "", fmt.Errorf("search exercises: %w", err)
 	}
 
 	results := make([]searchExercisesResult, 0, len(rows))
-	if len(rows) == 0 {
-		return marshalResult(results)
-	}
-
-	ids := make([]string, 0, len(rows))
-	for _, e := range rows {
-		ids = append(ids, e.ID)
-	}
-	muscles, err := q.GetMusclesForExercises(ctx, ids)
-	if err != nil {
-		return "", fmt.Errorf("muscles for exercises: %w", err)
-	}
-	primaryByID := map[string][]string{}
-	for _, m := range muscles {
-		if m.Role != "primary" {
-			continue
-		}
-		primaryByID[m.ExerciseID] = append(primaryByID[m.ExerciseID], m.Muscle)
-	}
-
 	for _, e := range rows {
 		r := searchExercisesResult{
-			ID:             e.ID,
-			Name:           e.Name,
-			Level:          e.Level,
-			PrimaryMuscles: primaryByID[e.ID],
+			ID:   e.ID,
+			Name: e.Name,
+			Tags: e.Tags,
 		}
-		if e.Equipment.Valid {
-			r.Equipment = e.Equipment.String
+		if r.Tags == nil {
+			r.Tags = []string{}
 		}
-		if r.PrimaryMuscles == nil {
-			r.PrimaryMuscles = []string{}
+		if e.VideoUrl.Valid {
+			r.VideoURL = e.VideoUrl.String
 		}
 		results = append(results, r)
 	}

@@ -1,6 +1,8 @@
 # fit-cp backend
 
-Go service that serves the exercise catalog (seeded from [free-exercise-db](https://github.com/yuhonas/free-exercise-db)) to the Flutter app, behind Firebase ID token auth.
+Go service that powers the in-app Coach. The catalog is seeded from the Jeff Nippard XLSX programmes shipped to disk; the agent reads from it via the OpenAI tool-calling loop.
+
+TODO: docs out of date — README still references the older yuhonas-shaped REST endpoints; only `/v1/agent/chat` and `/health` are live now.
 
 Lives entirely under `backend/` so the Flutter app, configs, and tooling at the repo root stay untouched.
 
@@ -30,19 +32,17 @@ cd backend
 cp .env.example .env       # then edit if needed
 make docker-up             # starts Postgres on :5432
 make migrate-up            # applies schema
-make seed                  # downloads exercises.json and upserts ~870 rows
+make seed-xlsx             # parses backend/data/programmes/**/*.xlsx into the catalog
 AUTH_DISABLED=true make run
 curl -s localhost:8080/health
 ```
 
-## Endpoints (T6)
+## Endpoints
 
 All `v1/*` routes require `Authorization: Bearer <firebase-id-token>`. In local dev, set `AUTH_DISABLED=true` and the middleware injects `uid=dev`.
 
 - `GET /health` — liveness + DB ping. Public.
-- `GET /v1/exercises?muscle=&equipment=&level=&q=&limit=&offset=` — paginated list.
-- `GET /v1/exercises/{id}` — single exercise by slug id (e.g. `Barbell_Curl`).
-- `GET /v1/taxonomy` — `{muscles, equipment, levels, categories}` for filter UIs.
+- `POST /v1/agent/chat` — Coach conversation endpoint (tool-calling loop).
 
 Error shape:
 ```json
@@ -54,12 +54,12 @@ Error shape:
 | Target           | What it does                                              |
 |------------------|-----------------------------------------------------------|
 | `run`            | `go run ./cmd/server`                                     |
-| `build`          | builds `bin/server` and `bin/seed`                        |
+| `build`          | builds `bin/server` and `bin/seed_xlsx`                   |
 | `test`           | `go test ./... -count=1`                                  |
 | `vet`            | `go vet ./...`                                            |
 | `lint`           | vet + gofmt drift check                                   |
 | `sqlc`           | regenerates `internal/db/` from `queries/*.sql`           |
-| `seed`           | runs the seed CLI against `DATABASE_URL`                  |
+| `seed-xlsx`      | parses the XLSX corpus into the catalog                   |
 | `migrate-up`     | applies all pending migrations                            |
 | `migrate-down`   | rolls back the most recent migration                      |
 | `migrate-new`    | scaffolds a new migration: `make migrate-new NAME=foo`    |

@@ -4,3 +4,6 @@ vendor/
 coverage.out
 coverage.html
 deploy/.env.cloudrun
+
+# Programme XLSX corpus (copyrighted, kept out of git)
+data/programmes/

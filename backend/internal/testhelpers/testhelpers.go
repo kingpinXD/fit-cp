@@ -13,7 +13,6 @@ import (
 	"os"
 	"testing"
 
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kingpinXD/fit-cp/backend/internal/db"
@@ -25,10 +24,10 @@ const testDBEnv = "TEST_DATABASE_URL"
 // permitted to point at. Anything else and RequireDB hard-fails before any
 // destructive operation runs.
 var allowedHosts = map[string]bool{
-	"localhost":          true,
-	"127.0.0.1":          true,
-	"::1":                true,
-	"postgres":           true,
+	"localhost":            true,
+	"127.0.0.1":            true,
+	"::1":                  true,
+	"postgres":             true,
 	"host.docker.internal": true,
 }
 
@@ -71,53 +70,25 @@ func ResetExercises(t *testing.T, pool *pgxpool.Pool) {
 	}
 }
 
-// SeedFixtures inserts a deterministic 3-exercise / 4-muscle fixture set shared
-// by all integration tests. It calls ResetExercises first, so any prior rows
-// are cleared.
+// SeedFixtures inserts a deterministic 3-exercise fixture set shared by all
+// integration tests. It calls ResetExercises first so any prior rows are
+// cleared.
 func SeedFixtures(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
 	ResetExercises(t, pool)
 	ctx := context.Background()
 	q := db.New(pool)
-
 	for _, f := range fixtureExercises() {
 		if err := q.UpsertExercise(ctx, f); err != nil {
 			t.Fatalf("upsert %s: %v", f.ID, err)
-		}
-	}
-	for _, m := range fixtureMuscles() {
-		if err := q.InsertMuscle(ctx, m); err != nil {
-			t.Fatalf("insert muscle %s/%s: %v", m.ExerciseID, m.Muscle, err)
 		}
 	}
 }
 
 func fixtureExercises() []db.UpsertExerciseParams {
 	return []db.UpsertExerciseParams{
-		{ID: "Barbell_Curl", Name: "Barbell Curl",
-			Force: text("pull"), Level: "intermediate",
-			Mechanic: text("isolation"), Equipment: text("barbell"), Category: "strength",
-			Instructions: []string{"step 1"}, ImageUrls: []string{"https://example/barbell_curl/0.jpg"}},
-		{ID: "Hammer_Curl", Name: "Hammer Curl",
-			Force: text("pull"), Level: "beginner",
-			Mechanic: text("isolation"), Equipment: text("dumbbell"), Category: "strength",
-			Instructions: []string{"step 1"}, ImageUrls: []string{"https://example/hammer_curl/0.jpg"}},
-		{ID: "Squat", Name: "Squat",
-			Force: text("push"), Level: "intermediate",
-			Mechanic: text("compound"), Equipment: text("barbell"), Category: "strength",
-			Instructions: []string{"step 1"}, ImageUrls: []string{"https://example/squat/0.jpg"}},
+		{ID: "Barbell_Curl", Name: "Barbell Curl", Tags: []string{"barbell", "biceps", "isolation"}},
+		{ID: "Hammer_Curl", Name: "Hammer Curl", Tags: []string{"biceps", "dumbbell", "isolation"}},
+		{ID: "Squat", Name: "Squat", Tags: []string{"barbell", "compound", "quads"}},
 	}
-}
-
-func fixtureMuscles() []db.InsertMuscleParams {
-	return []db.InsertMuscleParams{
-		{ExerciseID: "Barbell_Curl", Muscle: "biceps", Role: "primary"},
-		{ExerciseID: "Barbell_Curl", Muscle: "forearms", Role: "secondary"},
-		{ExerciseID: "Hammer_Curl", Muscle: "biceps", Role: "primary"},
-		{ExerciseID: "Squat", Muscle: "quadriceps", Role: "primary"},
-	}
-}
-
-func text(s string) pgtype.Text {
-	return pgtype.Text{String: s, Valid: true}
 }

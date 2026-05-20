@@ -9,30 +9,29 @@ import (
 )
 
 type Exercise struct {
-	ID           string             `json:"id"`
-	Name         string             `json:"name"`
-	Force        pgtype.Text        `json:"force"`
-	Level        string             `json:"level"`
-	Mechanic     pgtype.Text        `json:"mechanic"`
-	Equipment    pgtype.Text        `json:"equipment"`
-	Category     string             `json:"category"`
-	Instructions []string           `json:"instructions"`
-	ImageUrls    []string           `json:"image_urls"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	ID        string             `json:"id"`
+	Name      string             `json:"name"`
+	VideoUrl  pgtype.Text        `json:"video_url"`
+	Tags      []string           `json:"tags"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
 }
 
-type ExerciseMuscle struct {
-	ExerciseID string `json:"exercise_id"`
-	Muscle     string `json:"muscle"`
-	Role       string `json:"role"`
+type ExerciseAlternative struct {
+	ExerciseID    string `json:"exercise_id"`
+	AlternativeID string `json:"alternative_id"`
 }
 
-type ExerciseVariant struct {
-	ID          int64              `json:"id"`
-	ExerciseID  string             `json:"exercise_id"`
-	VariantName string             `json:"variant_name"`
-	Description pgtype.Text        `json:"description"`
-	Source      string             `json:"source"`
+type ProgrammeExercise struct {
+	ProgrammeID string `json:"programme_id"`
+	ExerciseID  string `json:"exercise_id"`
+}
+
+type ProgrammesCatalog struct {
+	ID          string             `json:"id"`
+	Name        string             `json:"name"`
+	Family      string             `json:"family"`
+	DaysPerWeek pgtype.Int4        `json:"days_per_week"`
+	SourcePath  string             `json:"source_path"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }

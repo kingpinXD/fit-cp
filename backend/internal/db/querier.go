@@ -6,31 +6,22 @@ package db
 
 import (
 	"context"
-
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type Querier interface {
-	CountExerciseVariants(ctx context.Context) (int64, error)
-	CountExercises(ctx context.Context, arg CountExercisesParams) (int64, error)
-	DeleteMusclesForExercise(ctx context.Context, exerciseID string) error
-	ExerciseExists(ctx context.Context, id string) (bool, error)
 	ExerciseExistsByIDs(ctx context.Context, dollar_1 []string) ([]string, error)
 	GetExerciseByID(ctx context.Context, id string) (Exercise, error)
-	GetMusclesForExercise(ctx context.Context, exerciseID string) ([]GetMusclesForExerciseRow, error)
-	GetMusclesForExercises(ctx context.Context, dollar_1 []string) ([]ExerciseMuscle, error)
-	InsertMuscle(ctx context.Context, arg InsertMuscleParams) error
-	ListCategories(ctx context.Context) ([]string, error)
-	ListEquipment(ctx context.Context) ([]pgtype.Text, error)
-	ListExercises(ctx context.Context, arg ListExercisesParams) ([]Exercise, error)
-	ListLevels(ctx context.Context) ([]string, error)
-	ListMuscles(ctx context.Context) ([]string, error)
-	ListVariantsForExercise(ctx context.Context, exerciseID string) ([]ExerciseVariant, error)
-	// Trigram similarity against the catalog. Returns top N matches above the operator threshold.
-	SearchExerciseByFuzzyName(ctx context.Context, arg SearchExerciseByFuzzyNameParams) ([]SearchExerciseByFuzzyNameRow, error)
+	InsertAlternative(ctx context.Context, arg InsertAlternativeParams) error
+	InsertProgrammeExercise(ctx context.Context, arg InsertProgrammeExerciseParams) error
+	ListAlternativesForExercise(ctx context.Context, exerciseID string) ([]string, error)
+	// Filters by an optional tag (exact match against the tags array) and an
+	// optional substring on the display name. Used by the search_exercises tool.
+	SearchExercises(ctx context.Context, arg SearchExercisesParams) ([]SearchExercisesRow, error)
+	// Idempotent insert. On conflict, only updates fields when the new value adds
+	// information: name stays in sync, video_url fills in when previously NULL,
+	// tags merge as a set union.
 	UpsertExercise(ctx context.Context, arg UpsertExerciseParams) error
-	// Returns true when a new row was inserted, false when an existing variant was updated.
-	UpsertExerciseVariant(ctx context.Context, arg UpsertExerciseVariantParams) (bool, error)
+	UpsertProgrammeCatalog(ctx context.Context, arg UpsertProgrammeCatalogParams) error
 }
 
 var _ Querier = (*Queries)(nil)
