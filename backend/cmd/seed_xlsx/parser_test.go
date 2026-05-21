@@ -122,3 +122,26 @@ func min(a, b int) int {
 	}
 	return b
 }
+
+func TestStripGroupPrefix(t *testing.T) {
+	cases := []struct {
+		in, want string
+	}{
+		{"A1. Bench Press", "Bench Press"},
+		{"A2. Bent over reverse dumbbell flye", "Bent over reverse dumbbell flye"},
+		{"B1: Reverse pec deck", "Reverse pec deck"},
+		{"C2) Squat", "Squat"},
+		{"A1 - Bench", "Bench"},
+		{"A10. Some Exercise", "Some Exercise"},
+		{"T-Bar Row", "T-Bar Row"},               // no digit after letter — leave alone
+		{"3-Way Lateral Raise", "3-Way Lateral Raise"}, // starts with digit, not letter
+		{"Barbell Bench Press", "Barbell Bench Press"},
+		{"", ""},
+	}
+	for _, c := range cases {
+		got := stripGroupPrefix(c.in)
+		if got != c.want {
+			t.Errorf("stripGroupPrefix(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}

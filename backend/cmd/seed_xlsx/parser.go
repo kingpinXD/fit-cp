@@ -236,7 +236,7 @@ func detectColumns(rows [][]string) sheetCols {
 // the resolved column indices. Returns (_, false) for rows that aren't
 // exercises (no name, header row, or non-numeric sets count).
 func exerciseFromRow(row []string, rowIdx int, cols sheetCols, hl map[string]string) (ExerciseRow, bool) {
-	name := strings.TrimSpace(cell(row, cols.exercise))
+	name := stripGroupPrefix(strings.TrimSpace(cell(row, cols.exercise)))
 	if name == "" || skipExerciseNames[strings.ToLower(name)] {
 		return ExerciseRow{}, false
 	}
@@ -250,14 +250,23 @@ func exerciseFromRow(row []string, rowIdx int, cols sheetCols, hl map[string]str
 		VideoURL: hl[cellRef(rowIdx, cols.exercise)],
 	}
 	if cols.sub1 >= 0 {
-		out.Sub1 = strings.TrimSpace(cell(row, cols.sub1))
+		out.Sub1 = stripGroupPrefix(strings.TrimSpace(cell(row, cols.sub1)))
 		out.Sub1VideoURL = hl[cellRef(rowIdx, cols.sub1)]
 	}
 	if cols.sub2 >= 0 {
-		out.Sub2 = strings.TrimSpace(cell(row, cols.sub2))
+		out.Sub2 = stripGroupPrefix(strings.TrimSpace(cell(row, cols.sub2)))
 		out.Sub2VideoURL = hl[cellRef(rowIdx, cols.sub2)]
 	}
 	return out, true
+}
+
+// groupPrefixRe matches workout-grouping labels at the start of an exercise
+// name: "A1.", "B2:", "C3)", "A1 -", etc. These come from the spreadsheets'
+// pairing/supersetting conventions, not the exercise itself.
+var groupPrefixRe = regexp.MustCompile(`^[A-Z]\d{1,2}[\s.:)\-]+\s*`)
+
+func stripGroupPrefix(s string) string {
+	return groupPrefixRe.ReplaceAllString(s, "")
 }
 
 func cell(row []string, idx int) string {
